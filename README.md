@@ -12,12 +12,14 @@ I enjoy turning ideas into useful software with **machine learning, LLMs, retrie
 
 ---
 
-## 🕷️ Spider-Man vs Venom, live on my contribution graph
+## Rooftop Courier vs. Salvage Robot
+
+The arena uses my public GitHub contribution calendar and refreshes daily.
 
 <div align="center">
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="dist/spidey-vs-venom-light.svg">
-  <img alt="Pixel-art Spider-Man fighting Venom across my contribution graph" src="dist/spidey-vs-venom.svg">
+  <source media="(prefers-color-scheme: light)" srcset="dist/contribution-fight-light.svg">
+  <img alt="A pixel-art courier and salvage robot fight across my GitHub contribution calendar" src="dist/contribution-fight-dark.svg">
 </picture>
 </div>
 
