@@ -14,7 +14,7 @@ I enjoy turning ideas into useful software with **machine learning, LLMs, retrie
 
 ## Rooftop Courier vs. Salvage Robot
 
-The arena uses my public GitHub contribution calendar and refreshes daily.
+The arena is built from my public GitHub contribution calendar and refreshes daily. Each day reshuffles which side the courier starts on and how far apart the fighters begin, and a busier week sends a bigger wave of enemy bots.
 
 <div align="center">
 <picture>

@@ -156,14 +156,19 @@ const MUZZLE = {
 // ---------------------------------------------------------------------------------------------
 // The scene: one deterministic timeline, built per theme.
 // ---------------------------------------------------------------------------------------------
-function scene({ weeks, date }, th) {
+function scene({ weeks: rawWeeks, date }, th, lay) {
+  // a mirrored day is simulated on reversed terrain, then flipped back when drawn
+  const weeks = lay.mirror ? [...rawWeeks].reverse() : rawWeeks;
   const N = weeks.length;
+  const lim = c => Math.min(N - 2, Math.max(1, c));
+  const S = c => lim(lay.h0 + (c - 3) * lay.k); // story column -> this day's column
+  const Sc = c => Math.round(S(c));
   const G = rowY(6);
   const X = columnX;
   const width = (N - 1) * STEP + CELL + 2 * LEFT;
   const colOf = px => Math.round((px - LEFT - Math.floor(CELL / 2)) / STEP);
 
-  let seed = 20260101;
+  let seed = lay.seed;
   const rnd = () => {
     seed = (seed + 0x6D2B79F5) | 0;
     let z = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -299,6 +304,7 @@ function scene({ weeks, date }, th) {
     return { x: m.at(-1).v[0], y: m.at(-1).v[1] };
   }
   function walk(a, col, t, speed = 6, frames = [1, 2]) {
+    col = Math.round(col);
     const dir = Math.sign(X(col) - a.x) || a.face;
     let c = colOf(a.x);
     at(a, t);
@@ -357,8 +363,8 @@ function scene({ weeks, date }, th) {
 
   // ----------------------------- enemy bots -----------------------------
   const bots = [];
-  function addBot(kind, col, y) {
-    const b = { kind, x: X(col), y, cy: kind === 'drone' ? y : y - 5, dead: null, path: null, ph: rnd() };
+  function addBot(kind, col, y, dx = 0) {
+    const b = { kind, x: X(col) + dx, y, cy: kind === 'drone' ? y : y - 5, dead: null, path: null, ph: rnd() };
     bots.push(b);
     return b;
   }
@@ -496,25 +502,31 @@ function scene({ weeks, date }, th) {
   };
   const perch = (target) => {
     const p = perchCol(target);
-    return p ? addBot('bot', p.c, rowY(p.top)) : addBot('bot', target, G);
+    return p ? addBot('bot', p.c, rowY(p.top)) : addBot('bot', Math.round(target), G);
   };
 
   // enemy roster, spread over the whole street and the sky above it
-  const g1 = addBot('bot', 8, G);
-  const g2 = addBot('bot', 11, G);
-  const d1 = addBot('drone', 13, 56);
-  const pA = perch(15);
-  const d2 = addBot('drone', 17, 42);
-  const cA = [addBot('bot', 19, G), addBot('bot', 21, G), addBot('bot', 23, G)];
-  const d3 = addBot('drone', 29, 52);
-  const pB = perch(33);
-  const g3 = addBot('bot', 35, G);
-  const d4 = addBot('drone', 36, 40);
-  const cB = [addBot('bot', 38, G), addBot('bot', 40, G), addBot('bot', 42, G)];
-  const gR = addBot('bot', 46, G);
-  const d5 = addBot('drone', 41, 36);
-  const d6 = addBot('drone', 44, 62);
-  const gS = addBot('bot', 51, G);
+  const bg = (c, dx = 0) => addBot('bot', Sc(c), G, dx);
+  const bd = (c, y) => addBot('drone', Sc(c), y);
+  const g1 = bg(8);
+  const g2 = bg(11);
+  const d1 = bd(13, 56);
+  const pA = perch(S(15));
+  const d2 = bd(17, 42);
+  const cA = [bg(19), bg(21), bg(23)];
+  const d3 = bd(29, 52);
+  const pB = perch(S(33));
+  const g3 = bg(35);
+  const d4 = bd(36, 40);
+  const cB = [bg(38), bg(40), bg(42)];
+  const gR = bg(46);
+  const d5 = bd(41, 36);
+  const d6 = bd(44, 62);
+  const gS = bg(51);
+  // a busier week brings a bigger wave: extra walkers join the clusters, extra drones circle mid-street
+  const crowd = [[20, -5], [41, 5], [22, 5], [39, -5]].slice(0, lay.extraGround).map(([c, dx]) => bg(c, dx));
+  const swarm = Array.from({ length: lay.extraDrone }, () => addBot('drone', Math.round(S(R(22, 34))), R(30, 64)));
+  void crowd;
   // hold the heavy hitter's neighbours steady
   let t;
 
@@ -523,39 +535,39 @@ function scene({ weeks, date }, th) {
   pz(B, 1.7, 0, -1);
 
   // --- ACT 1: run-and-gun through the left half
-  t = walk(H, 5, 2.0);
+  t = walk(H, Sc(5), 2.0);
   t = shoot(g1, t + 0.05);
-  t = walk(H, 8, t + 0.3);
+  t = walk(H, Sc(8), t + 0.3);
   t = shoot(g2, t + 0.05);
-  t = walk(H, 10, t + 0.3);
+  t = walk(H, Sc(10), t + 0.3);
   const d1T = shoot(d1, t + 0.05, { up: true, rounds: 2 });
   enemyShot(d2, d1T + 0.3, 'head');
   pz(H, d1T + 0.65, 3, 1); // duck under the bolt
   pz(H, d1T + 1.3, 0, 1);
   t = shoot(d2, d1T + 1.35, { up: true, rounds: 2 });
-  t = walk(H, 13, t + 0.3);
+  t = walk(H, Sc(13), t + 0.3);
   t = shoot(pA, t + 0.05, { up: pA.y < G - 12 });
-  t = walk(H, 15, t + 0.3);
+  t = walk(H, Sc(15), t + 0.3);
 
   // --- ACT 2: grenade the first cluster, then swing over the crater
   pz(H, t + 0.2, 5, 1);
-  const gx = X(21);
+  const gx = X(S(21));
   const g1Land = lob(H.x + 8, H.y - 24, gx, G - 4, t + 0.35, 0.7, 42);
   pz(H, t + 0.7, 0, 1);
-  bomb(gx, G - 8, g1Land, 24, { col: 21.5, hw: 3.4, killR: 46 });
+  bomb(gx, G - 8, g1Land, 24, { col: S(21.5), hw: Math.max(1.4, 3.4 * lay.k), killR: 46 });
   for (const b of cA) if (b.dead !== null) puff(b.x, G - 6, b.dead + 0.3, 6, 18, 30, 2.4, R(-10, 10), 0.55);
   pz(H, g1Land - 0.02, 7, 1);
   at(H, g1Land - 0.02);
   arcTo(H, g1Land, 0.35, H.x - 12, G, 10);
   pz(H, g1Land + 0.4, 0, 1);
-  t = swing(H, g1Land + 1.4, X(26));
+  t = swing(H, g1Land + 1.4, X(S(26)));
   pz(H, t + 0.2, 0, 1);
 
   // --- ACT 3: sky drones and a kamikaze, then the second cluster
   const dv = dive(d3, t + 0.2, 1.1, () => ({ x: H.x + 12, y: H.y - 18 }));
   t = shootDiver(d3, t + 0.55);
   t = shoot(pB, t + 0.1, { up: pB.y < G - 12 });
-  t = walk(H, 28, t + 0.2);
+  t = walk(H, Sc(28), t + 0.2);
   t = shoot(g3, t + 0.05);
   enemyShot(d4, t + 0.2, 'feet', 230);
   const hop = arcTo(H, t + 0.62, 0.7, H.x, G, 34);
@@ -564,12 +576,13 @@ function scene({ weeks, date }, th) {
   pz(H, hop - 0.12, 6, 1);
   pz(H, hop + 0.2, 0, 1);
   t = shoot(d4, hop + 0.25, { up: true, rounds: 2 });
-  t = walk(H, 30, t + 0.3);
+  for (const d of swarm) t = shoot(d, t + 0.15, { up: true });
+  t = walk(H, Sc(30), t + 0.3);
   pz(H, t + 0.2, 5, 1);
-  const g2x = X(40);
+  const g2x = X(S(40));
   const g2Land = lob(H.x + 8, H.y - 24, g2x, G - 4, t + 0.35, 0.85, 52);
   pz(H, t + 0.8, 0, 1);
-  bomb(g2x, G - 8, g2Land, 28, { col: 40, hw: 3.1, killR: 52 });
+  bomb(g2x, G - 8, g2Land, 28, { col: S(40), hw: Math.max(1.4, 3.1 * lay.k), killR: 52 });
   for (const b of cB) if (b.dead !== null) puff(b.x, G - 6, b.dead + 0.3, 6, 18, 30, 2.4, R(-10, 10), 0.55);
   // the chain reaction reaches the guard on the far side
   killBot(gR, g2Land + 0.35);
@@ -589,20 +602,21 @@ function scene({ weeks, date }, th) {
   const leapT = bossReady + 0.35;
   pz(B, leapT, 4, -1);
   at(B, bossReady);
-  const landT1 = arcTo(B, leapT, 1.25, X(33), G, 78);
+  const landT1 = arcTo(B, leapT, 1.25, X(S(33)), G, 78);
   pz(B, leapT + 0.55, 5, -1);
   pz(B, landT1 - 0.15, 6, -1);
   const swing2Start = leapT - 0.15;
-  const swing2End = swing(H, swing2Start, X(44));
+  const swing2End = swing(H, swing2Start, X(S(44)));
   // heavy landing
   pz(B, landT1, 13, -1);
   shake(landT1, 3.5, 0.6);
-  explode(X(33), G - 2, landT1, 16, { ring: true });
-  for (const c of [31, 32, 34, 35]) {
-    breakTile(c, 6, landT1 + Math.abs(c - 33) * 0.05);
+  explode(X(S(33)), G - 2, landT1, 16, { ring: true });
+  for (const c of new Set([31, 32, 34, 35].map(Sc))) {
+    if (c === Sc(33)) continue;
+    breakTile(c, 6, landT1 + Math.abs(c - Sc(33)) * 0.05);
   }
-  puff(X(33), G - 4, landT1, 8, 26, 20, 2.0, 12, 0.5);
-  puff(X(33), G - 4, landT1, 8, 26, 20, 2.0, -12, 0.5);
+  puff(X(S(33)), G - 4, landT1, 8, 26, 20, 2.0, 12, 0.5);
+  puff(X(S(33)), G - 4, landT1, 8, 26, 20, 2.0, -12, 0.5);
   pz(B, landT1 + 0.45, 0, 1);
   pz(H, swing2End + 0.25, 0, -1);
 
@@ -623,14 +637,14 @@ function scene({ weeks, date }, th) {
   const volleyT = t + 0.15;
   pz(B, volleyT, 12, 1);
   const shoulder = [B.x + 4, B.y - 30];
-  const targets = [44, 47, 42];
+  const targets = [44, 47, 42].map(S);
   const missileLands = targets.map((c, i) => missile(shoulder[0], shoulder[1], X(c), G - 4, volleyT + 0.35 + i * 0.25, 0.95, 80));
   // hero leaves the island the moment the missiles go up, swinging over the boss
-  const swing3End = swing(H, volleyT + 0.45, X(28), G - 64);
+  const swing3End = swing(H, volleyT + 0.45, X(S(28)), G - 64);
   const craterCols = [44.5, 47.5, 42.5];
   missileLands.forEach((landT, i) => {
     const c = targets[i];
-    bomb(X(c), G - 8, landT, 22, { col: c + 0.5, hw: 1.7, killR: 40 });
+    bomb(X(c), G - 8, landT, 22, { col: c + 0.5, hw: Math.max(1, 1.7 * lay.k), killR: 40 });
     if (i === 0) pz(B, landT + 0.3, 0, 1);
   });
   void craterCols;
@@ -642,11 +656,11 @@ function scene({ weeks, date }, th) {
   pz(B, slamT, 12, -1);
   pz(B, slamT + 0.45, 13, -1);
   shake(slamT + 0.45, 3, 0.7);
-  shockwave(33, [27, 28, 29, 30], slamT + 0.45);
-  explode(X(33) - 14, G - 2, slamT + 0.45, 12, { ring: true });
+  shockwave(Sc(33), [...new Set([27, 28, 29, 30].map(Sc))].filter(c => c !== Sc(33)), slamT + 0.45);
+  explode(X(S(33)) - 14, G - 2, slamT + 0.45, 12, { ring: true });
   const hopStart = slamT + 0.5;
   pz(H, hopStart, 4, 1);
-  arcTo(H, hopStart, 0.8, X(26), G, 40);
+  arcTo(H, hopStart, 0.8, X(S(26)), G, 40);
   pz(H, hopStart + 0.3, 11, 1);
   pz(H, hopStart + 0.65, 6, 1);
   pz(H, hopStart + 1.0, 0, 1);
@@ -663,7 +677,7 @@ function scene({ weeks, date }, th) {
   t = shoot(gS, t + 0.2, { rounds: 1 });
   // smoke grenade for cover
   pz(H, t + 0.1, 5, 1);
-  const smokeX = X(27.5);
+  const smokeX = X(S(27.5));
   const smokeLand = lob(H.x + 8, H.y - 24, smokeX, G - 3, t + 0.25, 0.45, 20, '#9aa4b0');
   pz(H, t + 0.55, 0, 1);
   for (let i = 0; i < 11; i++) {
@@ -673,10 +687,10 @@ function scene({ weeks, date }, th) {
   const volley2 = smokeLand + 0.5;
   pz(B, volley2, 12, -1);
   const sh2 = [B.x - 4, B.y - 30];
-  const targets2 = [26, 28, 25];
+  const targets2 = [26, 28, 25].map(S);
   const land2 = targets2.map((c, i) => missile(sh2[0], sh2[1], X(c), G - 4, volley2 + 0.3 + i * 0.22, 0.85, 70));
-  const swing4End = swing(H, volley2 + 0.2, X(11), G - 70);
-  land2.forEach((landT, i) => bomb(X(targets2[i]), G - 8, landT, 22, { col: targets2[i], hw: 1.2, killR: 36 }));
+  const swing4End = swing(H, volley2 + 0.2, X(S(11)), G - 70);
+  land2.forEach((landT, i) => bomb(X(targets2[i]), G - 8, landT, 22, { col: targets2[i], hw: Math.max(1, 1.2 * lay.k), killR: 36 }));
   pz(B, land2[2] + 0.3, 0, -1);
   pz(H, swing4End + 0.25, 0, 1);
 
@@ -685,18 +699,18 @@ function scene({ weeks, date }, th) {
   pz(B, leap2, 3, -1);
   pz(B, leap2 + 0.35, 4, -1);
   at(B, leap2);
-  const land3 = arcTo(B, leap2 + 0.35, 1.5, X(17), G, 92);
+  const land3 = arcTo(B, leap2 + 0.35, 1.5, X(S(17)), G, 92);
   pz(B, leap2 + 1.0, 5, -1);
   pz(B, land3 - 0.15, 6, -1);
   pz(B, land3, 13, -1);
   shake(land3, 3, 0.5);
-  explode(X(17), G - 2, land3, 16, { ring: true });
-  puff(X(17), G - 4, land3, 8, 26, 20, 2.0, 12, 0.5);
-  puff(X(17), G - 4, land3, 8, 26, 20, 2.0, -12, 0.5);
+  explode(X(S(17)), G - 2, land3, 16, { ring: true });
+  puff(X(S(17)), G - 4, land3, 8, 26, 20, 2.0, 12, 0.5);
+  puff(X(S(17)), G - 4, land3, 8, 26, 20, 2.0, -12, 0.5);
   pz(B, land3 + 0.5, 0, -1);
 
   t = land3 + 0.4;
-  t = walk(H, 9, t);
+  t = walk(H, Sc(9), t);
   for (let i = 0; i < 2; i++) { // rapid fire, boss reels
     const mz = MUZZLE[12];
     pz(H, t, 12, 1);
@@ -713,12 +727,12 @@ function scene({ weeks, date }, th) {
   shake(gren3, 2.5, 0.5);
   pz(B, gren3, 15, -1);
   pz(H, gren3, 7, 1);
-  arcTo(H, gren3, 0.3, X(8), G, 8);
+  arcTo(H, gren3, 0.3, X(S(8)), G, 8);
   pz(H, gren3 + 0.4, 0, 1);
   pz(B, gren3 + 0.8, 1, -1);
-  const bStep = walk(B, 15, gren3 + 0.8, 3);
+  const bStep = walk(B, Sc(15), gren3 + 0.8, 3);
   t = gren3 + 0.9;
-  t = walk(H, 6, t);
+  t = walk(H, Sc(6), t);
   pz(H, t + 0.1, 5, 1); // grenade 4
   const gren4 = lob(H.x + 8, H.y - 24, B.x - 2, G - 12, t + 0.25, 0.7, 36);
   pz(H, t + 0.6, 0, 1);
@@ -727,7 +741,7 @@ function scene({ weeks, date }, th) {
   pz(B, gren4, 15, -1);
   pz(B, gren4 + 0.6, 12, -1);
   pz(H, gren4, 7, 1);
-  arcTo(H, gren4, 0.3, X(5), G, 8);
+  arcTo(H, gren4, 0.3, X(S(5)), G, 8);
   pz(H, gren4 + 0.4, 0, 1);
   void bStep;
 
@@ -754,7 +768,7 @@ function scene({ weeks, date }, th) {
   shake(doom, 5, 1.0);
   hide(B, doom + 0.05);
   const bossCol = colOf(B.x);
-  crater(bossCol, 4.5, doom + 0.06, 60);
+  crater(bossCol, Math.max(2, 4.5 * lay.k), doom + 0.06, 60);
   const scrap = ['#3c3f48', '#555a66', '#725b54', '#2f313e', '#a88869', '#6b7480'];
   for (let i = 0; i < 18; i++) {
     const [xs, ys] = ballistic(B.x + R(-8, 8), B.y - R(6, 28), R(-110, 110), -R(60, 190), doom, 1.5, 300, 7);
@@ -764,7 +778,7 @@ function scene({ weeks, date }, th) {
   for (let i = 0; i < 6; i++) puff(B.x + R(-16, 16), B.y - R(4, 24), doom + 0.1 + i * 0.12, 12, R(28, 40), R(30, 55), 4.8, R(-16, 16), 0.58);
   // blast wave tosses the hero back
   pz(H, doom, 7, 1);
-  arcTo(H, doom, 0.5, X(2), G, 30);
+  arcTo(H, doom, 0.5, X(S(2)), G, 30);
   pz(H, doom + 0.25, 6, 1);
   pz(H, doom + 0.6, 3, 1);
   pz(H, doom + 0.9, 0, 1);
@@ -779,7 +793,7 @@ function scene({ weeks, date }, th) {
   }
   pz(H, t, 0, 1);
   // snap back to the opening stance on the home tile
-  const home = walk(H, 3, Math.max(t + 0.2, doom + 3.2));
+  const home = walk(H, Sc(3), Math.max(t + 0.2, doom + 3.2));
   pz(H, home, 0, 1);
 
   // --- reset: tiles rebuild in a sweep, bots reboot, the boss reassembles
@@ -792,7 +806,7 @@ function scene({ weeks, date }, th) {
     b.respawn = t0;
   });
   // the boss is gone after the final blast and reassembles at home right before the loop restarts
-  B.m.push({ t: doom + 0.04, v: [B.x, B.y] }, { t: doom + 0.1, v: [X(49), G] });
+  B.m.push({ t: doom + 0.04, v: [B.x, B.y] }, { t: doom + 0.1, v: [X(S(49)), G] });
   B.p.push({ t: REBUILD + 4.3, frame: 0, face: -1 });
   B.vis = [{ t: 0, v: 1 }, { t: doom + 0.05, v: 0 }];
   for (let i = 0; i < 5; i++) B.vis.push({ t: REBUILD + 4.4 + i * 0.1, v: i % 2 ? 0 : 1 });
@@ -892,22 +906,70 @@ ${layers.smoke.join('\n')}
 <desc>A pixel-art firefight with grenades, craters and enemy bots across the public GitHub contribution calendar through ${date}.</desc>
 <defs>${spriteDefinitions()}</defs>
 <rect width="${width}" height="${BOTTOM}" fill="${th.background}"/>
-${world}
+${lay.mirror ? `<g transform="translate(${width} 0) scale(-1 1)">${world}</g>` : world}
 </svg>
 `;
   return { svg, warnings };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Each day gets its own fight: the date seeds which side the hero starts on, how far apart the
+// fighters begin, and the debris. Recent activity sets the size of the enemy wave. A layout that
+// would leave anyone standing on a blown-up tile is rejected and the next one is tried.
+// ---------------------------------------------------------------------------------------------
+const hashString = text => [...text].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261);
+const IDENTITY = { mirror: false, h0: 3, b0: 49, k: 1, seed: 20260101, extraGround: 0, extraDrone: 0 };
+
+function recentActivity({ weeks }, days = 14) {
+  const levels = weeks.flat().filter(level => level !== null);
+  return levels.slice(-days).reduce((sum, level) => sum + level, 0);
+}
+
+function makeLayout(calendar, attempt) {
+  const N = calendar.weeks.length;
+  const base = hashString(calendar.date);
+  let state = (base + attempt * 7919) >>> 0;
+  const rand = () => {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let z = Math.imul(state ^ (state >>> 15), 1 | state);
+    z = (z + Math.imul(z ^ (z >>> 7), 61 | z)) ^ z;
+    return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+  };
+  const h0 = 2 + Math.floor(rand() * 8);
+  const b0 = N - 9 + Math.floor(rand() * 6);
+  const activity = recentActivity(calendar);
+  return {
+    mirror: rand() > 0.5,
+    h0,
+    b0,
+    k: (b0 - h0) / 46,
+    seed: (base + attempt * 131) | 0,
+    extraGround: Math.min(4, Math.floor(activity / 5)),
+    extraDrone: Math.min(4, Math.floor(activity / 4)),
+  };
+}
+
+function chooseLayout(calendar, attempts = 60) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const lay = makeLayout(calendar, attempt);
+    const { warnings } = scene(calendar, themes.dark, lay);
+    if (!warnings.length) return { lay, attempt };
+  }
+  return { lay: IDENTITY, attempt: -1 };
 }
 
 async function main() {
   const calendar = await fetchCalendar();
   const dist = path.join(__dirname, 'dist');
   fs.mkdirSync(dist, { recursive: true });
+  const { lay, attempt } = chooseLayout(calendar);
   for (const [name, theme] of Object.entries(themes)) {
-    const { svg, warnings } = scene(calendar, theme);
+    const { svg, warnings } = scene(calendar, theme, lay);
     for (const w of warnings) console.warn(`warning: ${w}`);
     fs.writeFileSync(path.join(dist, `contribution-fight-${name}.svg`), svg);
   }
   console.log(`Rendered both themes for ${user}'s public contribution calendar through ${calendar.date}`);
+  console.log(`Layout: ${JSON.stringify(lay)} (attempt ${attempt})`);
 }
 
 if (require.main === module) {
@@ -916,5 +978,5 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 } else {
-  module.exports = { scene, themes, DUR, BOTTOM };
+  module.exports = { scene, themes, DUR, BOTTOM, makeLayout, chooseLayout, IDENTITY };
 }
