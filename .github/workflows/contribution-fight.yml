@@ -1,0 +1,39 @@
+name: Refresh contribution fight
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: contribution-fight-${{ github.ref }}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Render the public contribution calendar
+        run: node generate.js
+        env:
+          GH_USER: ${{ github.repository_owner }}
+      - name: Publish updated SVGs
+        run: |
+          git add dist/contribution-fight-dark.svg dist/contribution-fight-light.svg
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh contribution fight'
+          git pull --rebase
+          git push
