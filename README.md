@@ -19,7 +19,7 @@ Each green square in my GitHub calendar moves one step at a time to build the le
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="dist/contribution-run-light.svg">
-  <img alt="My contribution squares turn brown, green and gold to form platforms, pipes and coin blocks. A little robot jumps to knock out the coins and runs off to the right." src="dist/contribution-run-dark.svg">
+  <img alt="My contribution squares turn brown, green and gold to form platforms, pipes and coin blocks. Mario jumps to knock out the coins and runs off to the right." src="dist/contribution-run-dark.svg">
 </picture>
 </div>
 

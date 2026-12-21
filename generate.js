@@ -8,7 +8,10 @@ const HEIGHT = 256;
 const FLOOR = 224;
 const STEP = 16;
 const BLOCK_Y = 96;
-const ROBOT_HEIGHT = 42;
+const PLAYER_HEIGHT = 42;
+const FRAME_SIZE = 32;
+const frames = ['idle', 'stride', 'step', 'sprint', 'rise', 'fall'];
+const spriteSheet = fs.readFileSync(path.join(__dirname, 'sprites', 'mario.png')).toString('base64');
 const PAINT_START = 9;
 const PAINT_END = 11.6;
 
@@ -87,69 +90,13 @@ const visibility = (windows) => {
   return points;
 };
 
-function runsToPaths(rows, x, colorOf) {
-  const paths = new Map();
-  rows.forEach((row, y) => {
-    for (let i = 0; i < row.length;) {
-      const ch = row[i];
-      let end = i + 1;
-      while (row[end] === ch) end++;
-      if (ch !== '.') {
-        const color = colorOf(ch);
-        paths.set(color, (paths.get(color) || '') + `M${x + i} ${y - rows.length}h${end - i}v1h${i - end}z`);
-      }
-      i = end;
-    }
-  });
-  return [...paths].map(([color, d]) => `<path fill="${color}" d="${d}"/>`).join('');
-}
-
-// Sprite frames share the helmet, with different scarf, arm and boot poses.
-const palette = {
-  K: '#171632', W: '#fffbea', L: '#bad3ed', S: '#6873a5', V: '#18305a',
-  A: '#58f8ff', Y: '#ffe464', O: '#ff982b', R: '#f34437', D: '#9c2140',
-};
-
-function robotArt() {
-  const head = [
-    '......KKKKKKK.....',
-    '....KKWWWWWWWKK...',
-    '...KWWWWWWWWWWWK..',
-    '..KWWWWWWWLLLLLLK.',
-    '..KWWWLLKKKKKKKKK.',
-    '..KWLLLKSVVVVVVVSK',
-    '..KLLLKKVVVAAVVAAK',
-    '..KLLKYKVVVAAVVAAK',
-    '..KSLSOKVVVAAVVAAK',
-    '...KSSSKKVVVVVVVK.',
-    '....KKLLLKKKKKKK..',
-    '.....KKKKKKKKK....',
-  ];
-  const poses = {
-    stride: [
-      'KKK.KRRRRRRRRRK...', 'KORKKRDDDDDDKK.KK.', '.KDDKKSSWWWWK.KWYK',
-      '..KKKWLKLWOOKKLLOK', '....KLLKLLLLKKKKK.', '.KKKKKKSSSSSSK.KK.',
-      'KYYOKSSKKKKKSSKYOK', 'KOOOKKK.....KOOOOK', '.KKK.........KKKK.',
-    ],
-    step: [
-      '....KRRRRRRRRRK...', '.KKKKRDDDDDDKK....', 'KRRDKKSSWWWWKK....',
-      '.KKKKSLLKLWOKLK...', '.....KWWKLLLKSK...', '....KKLLKSSSSK....',
-      '...KYYKKKSSSK.....', '...KOOK.KYYYOK....', '....KK..KKKKKK....',
-    ],
-    leap: [
-      'KRRKKRRRRRRRRRK.KK', '.KDDKRDDDDDDKK.KWK', '..KKKKSSWWWWKKKWLK',
-      '...KWYKLLWOOKSSKK.', '..KLLLKLLLLLKKK...', '...KKKKSSSSSSKKKK.',
-      '...KYOSSKKKKSSYYOK', '...KOOKK....KOOOOK', '....KK.......KKKK.',
-    ],
-  };
-  return Object.entries(poses).map(([pose, rows]) =>
-    `<g id="${pose}" transform="scale(2)">${runsToPaths([...head, ...rows], -10, ch => palette[ch])}</g>`
-  ).join('\n');
-}
-
+// A frame's origin is the midpoint between the feet. Embed the sheet once
+// so the README animation can play as a standalone SVG.
 function definitions() {
+  const width = FRAME_SIZE * frames.length;
   return `<defs>
-${robotArt()}
+<image id="mario" width="${width}" height="${FRAME_SIZE}" style="image-rendering:pixelated" href="data:image/png;base64,${spriteSheet}"/>
+<clipPath id="frame"><rect x="0" y="0" width="${FRAME_SIZE}" height="${FRAME_SIZE}"/></clipPath>
 <g id="coin">
   <path fill="#82321b" d="M-6 -14H6v2h4v4h2V8h-2v4H6v2H-6v-2h-4V8h-2V-8h2v-4h4z"/>
   <path fill="#ffb307" d="M-6 -12H6v2h2v4h2V6H8v4H4v2H-6v-2h-2v-4h-2V-6h2v-4h2z"/>
@@ -161,13 +108,15 @@ ${robotArt()}
 </defs>`;
 }
 
-// All positions use the robot's feet. Reuse the instant of contact for the
+// All positions use Mario's feet. Reuse the instant of contact for the
 // head, the block recoil, the coin launch and the final change to brown.
 function planRun() {
   let x = -24;
   let time = PAINT_END + 0.35;
   const motion = [{ t: time, v: [x, FLOOR] }];
-  const poses = { stride: [], step: [], leap: [] };
+  const poses = Object.fromEntries(frames.map(frame => [frame, []]));
+  const cycle = ['stride', 'step', 'sprint', 'step'];
+  let nextStep = 0;
   const hits = new Map();
 
   function poseFor(pose, duration) {
@@ -180,7 +129,8 @@ function planRun() {
     const duration = (target - x) / 175 / steps;
     const start = x;
     for (let i = 1; i <= steps; i++) {
-      poseFor(i % 2 ? 'stride' : 'step', duration);
+      poseFor(cycle[nextStep], duration);
+      nextStep = (nextStep + 1) % cycle.length;
       x = start + (target - start) * i / steps;
       motion.push({ t: time, v: [x, y] });
     }
@@ -196,7 +146,8 @@ function planRun() {
       const y = peak + (rise - (rise + fall) * fraction) ** 2;
       motion.push({ t: time + duration * fraction, v: [x + (target - x) * fraction, y] });
     }
-    poseFor('leap', duration);
+    poseFor('rise', rise / 27);
+    poseFor('fall', fall / 27);
     x = target;
   }
 
@@ -213,8 +164,8 @@ function planRun() {
       const strikes = [];
       const coins = offset === 48 ? 2 : 3;
       for (let i = 0; i < coins; i++) {
-        poseFor('step', 0.13);
-        const contact = BLOCK_Y + 32 + ROBOT_HEIGHT;
+        poseFor('idle', 0.13);
+        const contact = BLOCK_Y + 31 + PLAYER_HEIGHT;
         const start = time;
         jump(x, FLOOR, contact);
         strikes.push((start + time) / 2);
@@ -229,11 +180,16 @@ function planRun() {
 const route = planRun();
 const DUR = Math.ceil(route.exit + 1.3);
 
-function robot() {
-  const frames = Object.entries(route.poses).map(([pose, windows]) =>
-    `<g opacity="0">${track('opacity', visibility(windows), true)}<use href="#${pose}"/></g>`
-  );
-  return `<g transform="translate(-24 0)">${track('transform', route.motion)}${frames.join('')}</g>`;
+function mario() {
+  const poses = frames.map((name, index) => {
+    const show = track('opacity', visibility(route.poses[name]), true);
+    return `<g opacity="0">${show}<use href="#mario" x="${-index * FRAME_SIZE}"/></g>`;
+  });
+  return `<g transform="translate(-24 0)">${track('transform', route.motion)}
+  <g transform="translate(${-PLAYER_HEIGHT / 2} ${-PLAYER_HEIGHT}) scale(${PLAYER_HEIGHT / FRAME_SIZE})" clip-path="url(#frame)">
+    ${poses.join('\n')}
+  </g>
+</g>`;
 }
 
 function coinPop(x, t) {
@@ -391,7 +347,7 @@ function scene({ weeks, date }, theme) {
   const coins = [...route.hits].slice(0, count).flatMap(([x, hits]) => hits.map(t => coinPop(x, t)));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
 <title>Contribution Coin Run</title>
-<desc>Through ${date}, ${count} active days move one square at a time to form brown platforms, green pipes and gold blocks. A little robot jumps to collect the coins and runs off to the right.</desc>
+<desc>Through ${date}, ${count} active days move one square at a time to form brown platforms, green pipes and gold blocks. Mario jumps to collect the coins and runs off to the right.</desc>
 ${definitions()}
 <linearGradient id="sky" x2="0%" y2="100%">
   <stop stop-color="${theme.sky[0]}"/><stop offset=".5" stop-color="${theme.sky[1]}"/><stop offset="1" stop-color="${theme.sky[2]}"/>
@@ -405,7 +361,7 @@ ${fadeOut}
 ${cells}
 </g>
 <g shape-rendering="crispEdges">
-${robot()}
+${mario()}
 ${coins.join('\n')}
 </g>
 </svg>
