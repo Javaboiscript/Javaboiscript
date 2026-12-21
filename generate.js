@@ -12,6 +12,8 @@ const PLAYER_HEIGHT = 42;
 const FRAME_SIZE = 32;
 const frames = ['idle', 'stride', 'step', 'sprint', 'rise', 'fall'];
 const spriteSheet = fs.readFileSync(path.join(__dirname, 'sprites', 'mario.png')).toString('base64');
+const EXPAND_START = 1.6;
+const MOVE_START = 2.8;
 const PAINT_START = 9;
 const PAINT_END = 11.6;
 
@@ -86,13 +88,10 @@ const visibility = (windows) => {
 
 // A frame's origin is the midpoint between the feet. Embed the sheet once
 // so the README animation can play as a standalone SVG.
-function definitions(emptyColor) {
+function definitions() {
   const width = FRAME_SIZE * frames.length;
   return `<defs>
 <rect id="cell" x="1" y="1" width="${STEP - 2}" height="${STEP - 2}" rx="3"/>
-<pattern id="grid" patternUnits="userSpaceOnUse" width="${STEP}" height="${STEP}">
-  <use href="#cell" fill="${emptyColor}"/>
-</pattern>
 <image id="mario" width="${width}" height="${FRAME_SIZE}" style="image-rendering:pixelated" href="data:image/png;base64,${spriteSheet}"/>
 <clipPath id="frame"><rect x="0" y="0" width="${FRAME_SIZE}" height="${FRAME_SIZE}"/></clipPath>
 <g id="coin">
@@ -265,17 +264,42 @@ function walk(day, tile) {
   return positions;
 }
 
-function buildWorld(weeks, levels) {
+function calendarLayers(weeks) {
   const active = [];
-  const left = Math.floor((WIDTH / STEP - weeks.length) / 2) * STEP;
-  const top = Math.floor((HEIGHT / STEP - 7) / 2) * STEP;
-  weeks.forEach((week, column) => {
-    for (let row = 6; row >= 0; row--) {
-      const level = week[row];
-      if (level > 0) active.push({ x: left + column * STEP, y: top + row * STEP, level });
+  const rings = [];
+  const columns = WIDTH / STEP;
+  const rows = HEIGHT / STEP;
+  const left = Math.floor((columns - weeks.length) / 2);
+  const top = Math.floor((rows - 7) / 2);
+  for (let column = 0; column < columns; column++) {
+    for (let row = rows - 1; row >= 0; row--) {
+      const week = column - left;
+      const day = row - top;
+      const level = weeks[week]?.[day];
+      const x = column * STEP;
+      const y = row * STEP;
+      if (level > 0) active.push({ x, y, level });
+
+      // Only real zero-activity days belong to the opening grid. Fill partial
+      // weeks and the spaces under moving greens with the first outer ring.
+      const ring = level === 0 ? 0 : Math.max(1, -week, week - weeks.length + 1, -day, day - 6);
+      rings[ring] ??= [];
+      rings[ring].push(`<use href="#cell" x="${x}" y="${y}"/>`);
     }
-  });
-  if (!active.length) return { cells: '', count: 0 };
+  }
+  const grid = rings.map((cells, ring) => {
+    if (ring === 0) return cells.join('');
+    const start = EXPAND_START + (ring - 1) * 0.2;
+    const end = DUR - 0.65 - (ring - 1) * 0.1;
+    const show = track('opacity', visibility([[start, end]]), true);
+    return `<g opacity="0">${show}${cells.join('')}</g>`;
+  }).join('\n');
+  return { active, grid };
+}
+
+function buildWorld(weeks, levels) {
+  const { active, grid } = calendarLayers(weeks);
+  if (!active.length) return { grid, cells: '', count: 0 };
 
   // Spread active days across the footprint. Sparse calendars supply copies,
   // while busier calendars can send several days to the same destination.
@@ -300,18 +324,20 @@ function buildWorld(weeks, levels) {
   // Stagger departures over 25 ticks. Finish moving before the copies appear.
   const delay = 25 / (paths.length - 1);
   const totalTicks = Math.max(...paths.map(({ positions }, i) => positions.length - 1 + i * delay));
-  const tick = (PAINT_START - 1.6 - 0.9) / totalTicks;
+  const tick = (PAINT_START - MOVE_START - 0.9) / totalTicks;
   const moving = paths.map(({ day, positions, square }, i) => {
-    const start = 1.6 + i * delay * tick;
+    const start = MOVE_START + i * delay * tick;
     const steps = positions.map((position, step) => ({ t: start + step * tick, v: position }));
     steps.push({ t: DUR - 0.65, v: [day.x, day.y] });
-    return `<g transform="translate(${day.x} ${day.y})">${track('transform', steps, true)}${square}</g>`;
+    const duplicate = i > 0 && paths[i - 1].day === day;
+    const show = duplicate ? track('opacity', visibility([[start, DUR - 0.65]]), true) : '';
+    return `<g transform="translate(${day.x} ${day.y})">${track('transform', steps, true)}${show}${square}</g>`;
   });
-  return { cells: [...moving, ...copies].join('\n'), count: active.length };
+  return { grid, cells: [...moving, ...copies].join('\n'), count: active.length };
 }
 
 function scene({ weeks, date }, levels) {
-  const { cells, count } = buildWorld(weeks, levels);
+  const { grid, cells, count } = buildWorld(weeks, levels);
   const resetFade = track('opacity', [
     { t: 0, v: 1 }, { t: DUR - 1.1, v: 1 }, { t: DUR - 0.66, v: 0 },
     { t: DUR - 0.64, v: 0 }, { t: DUR, v: 1 },
@@ -320,8 +346,8 @@ function scene({ weeks, date }, levels) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
 <title>Contribution Coin Run</title>
 <desc>Through ${date}, ${count} active days move one square at a time to form brown platforms, green pipes and gold blocks. Mario jumps to collect the coins and runs off to the right.</desc>
-${definitions(levels[0])}
-<rect width="${WIDTH}" height="${HEIGHT}" fill="url(#grid)"/>
+${definitions()}
+<g fill="${levels[0]}">${grid}</g>
 <g>${resetFade}
 ${cells}
 </g>
