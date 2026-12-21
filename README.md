@@ -12,14 +12,14 @@ I enjoy turning ideas into useful software with **machine learning, LLMs, retrie
 
 ---
 
-## Rooftop Courier vs. Salvage Robot
+## Contribution Coin Run
 
-The arena is built from my public GitHub contribution calendar and refreshes daily. Each day reshuffles which side the courier starts on and how far apart the fighters begin, and a busier week sends a bigger wave of enemy bots.
+Each green square in my GitHub calendar moves one step at a time to build the level. The animation refreshes daily.
 
 <div align="center">
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="dist/contribution-fight-light.svg">
-  <img alt="A pixel-art courier and salvage robot fight across my GitHub contribution calendar" src="dist/contribution-fight-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="dist/contribution-run-light.svg">
+  <img alt="My contribution squares form brick platforms, green pipes and gold blocks. A little robot jumps to knock out the coins and runs off to the right." src="dist/contribution-run-dark.svg">
 </picture>
 </div>
 

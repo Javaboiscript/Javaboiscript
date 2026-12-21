@@ -1,4 +1,4 @@
-name: Refresh contribution fight
+name: Refresh contribution coin run
 
 on:
   schedule:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: contribution-fight-${{ github.ref }}
+  group: contribution-run-${{ github.ref }}
 
 jobs:
   refresh:
@@ -28,12 +28,12 @@ jobs:
           GH_USER: ${{ github.repository_owner }}
       - name: Publish updated SVGs
         run: |
-          git add dist/contribution-fight-dark.svg dist/contribution-fight-light.svg
+          git add dist/contribution-run-dark.svg dist/contribution-run-light.svg
           if git diff --cached --quiet; then
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Refresh contribution fight'
+          git commit -m 'Refresh contribution coin run'
           git pull --rebase
           git push
