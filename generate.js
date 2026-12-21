@@ -75,7 +75,10 @@ function track(attribute, points, discrete = false, type = 'translate') {
   for (const { t, v } of sorted) push(t, v);
   if (keys.at(-1).k < 1) push(DUR, sorted.at(-1).v);
   const times = keys.map(({ k }) => k).join(';');
-  const values = keys.map(({ v }) => (Array.isArray(v) ? v.map(f2).join(' ') : f2(v))).join(';');
+  const values = keys.map(({ v }) => {
+    if (Array.isArray(v)) return v.map(f2).join(' ');
+    return typeof v === 'number' ? f2(v) : v;
+  }).join(';');
   return `<${tag} dur="${DUR}s" repeatCount="indefinite" calcMode="${discrete ? 'discrete' : 'linear'}" keyTimes="${times}" values="${values}"/>`;
 }
 const visibility = (windows) => {
@@ -147,31 +150,6 @@ function robotArt() {
 function definitions() {
   return `<defs>
 ${robotArt()}
-<g id="brick">
-  <path fill="#472133" d="M0 0h32v32H0z"/>
-  <path fill="#a44627" d="M2 2h28v12H2zM0 16h14v14H0zM16 16h16v14H16z"/>
-  <path fill="#d76b34" d="M2 2h26v10H2zM0 16h12v10H0zM16 16h14v10H16z"/>
-  <path fill="#ffad60" d="M2 2h26v2H4v6H2zM0 16h12v2H0zM16 16h14v2H18v6h-2z"/>
-  <path fill="#8e3626" d="M22 8h4v2h-4zM20 10h2v2h-2zM6 22h4v2H6zM24 24h2v2h-2z"/>
-  <path fill="#70302c" d="M28 4h2v10H4v-2h24zM12 18h2v12H0v-2h12zM30 18h2v12H18v-2h12z"/>
-</g>
-<g id="spent">
-  <path fill="#412035" d="M2 0h28v2h2v28h-2v2H2v-2H0V2h2z"/>
-  <path fill="#75352d" d="M2 2h28v28H2z"/>
-  <path fill="#a95231" d="M2 2h26v24H2z"/>
-  <path fill="#e08346" d="M2 2h26v2H4v20H2z"/>
-  <path fill="#542534" d="M6 6h4v4H6zM22 6h4v4h-4zM6 20h4v4H6zM22 20h4v4h-4z"/>
-</g>
-<g id="gold">
-  <path fill="#572336" d="M2 0h28v2h2v28h-2v2H2v-2H0V2h2z"/>
-  <path fill="#d76512" d="M2 2h28v28H2z"/>
-  <path fill="#ffc21c" d="M2 2h26v24H2z"/>
-  <path fill="#ffed6a" d="M2 2h26v4H6v18H2z"/>
-  <path fill="#fff9cb" d="M2 2h12v2H4v8H2z"/>
-  <path fill="#993f1e" d="M6 6h2v2H6zM24 6h2v2h-2zM6 22h2v2H6zM24 22h2v2h-2zM14 6h6v2h2v2h2v10h-2v2h-2v2h-8v-2h-2v-2H8V10h2V8h4z"/>
-  <path fill="#fff491" d="M14 8h4v2h2v10h-2v2h-4v-2h-2V10h2z"/>
-  <path fill="#f9980a" d="M16 10h2v10h-2z"/>
-</g>
 <g id="coin">
   <path fill="#82321b" d="M-6 -14H6v2h4v4h2V8h-2v4H6v2H-6v-2h-4V8h-2V-8h2v-4h4z"/>
   <path fill="#ffb307" d="M-6 -12H6v2h2v4h2V6H8v4H4v2H-6v-2h-2v-4h-2V-6h2v-4h2z"/>
@@ -181,26 +159,6 @@ ${robotArt()}
 </g>
 <path id="shine" fill="#fff9ab" d="M-1 -7h2v4h2v2h4v2H3v2H1v4h-2V3h-2V1h-4v-2h4v-2h2z"/>
 </defs>`;
-}
-
-function pipeArt({ x, height }) {
-  const bottom = height - 4;
-  return `<g transform="translate(${x - 32} ${FLOOR - height}) scale(0.8 1)">
-  <rect x="6" width="68" height="${height}" fill="#102836"/>
-  <rect x="10" width="60" height="${bottom}" fill="#14703f"/>
-  <rect x="14" width="46" height="${bottom}" fill="#39bc39"/>
-  <rect x="18" width="12" height="${bottom}" fill="#8ae839"/>
-  <rect x="20" width="4" height="${bottom}" fill="#c7ff76"/>
-  <rect x="34" width="4" height="${bottom}" fill="#7ce634"/>
-  <rect x="54" width="4" height="${bottom}" fill="#209539"/>
-  <rect x="66" width="4" height="${bottom}" fill="#174c37"/>
-  <path fill="#102836" d="M2 0h76v2h2v24h-2v2H2v-2H0V2h2z"/>
-  <path fill="#126337" d="M4 4h72v20H4zM10 28h60v4H10z"/>
-  <path fill="#48cd33" d="M4 4h58v16H4zM66 4h4v16h-4z"/>
-  <path fill="#a1ef43" d="M10 4h14v16H10zM28 4h4v16h-4zM4 4h70v2H4z"/>
-  <path fill="#e1ff9b" d="M14 4h4v16h-4zM6 4h24v2H6z"/>
-  <path fill="#208c33" d="M54 6h6v14h-6zM6 20h52v2H6z"/>
-</g>`;
 }
 
 // All positions use the robot's feet. Reuse the instant of contact for the
@@ -297,43 +255,38 @@ function coinPop(x, t) {
 </g>`;
 }
 
-function floatingBlock(x) {
-  const hits = route.hits.get(x);
-  if (!hits) return `<use href="#brick" x="${x - 16}" y="${BLOCK_Y}"/>`;
+const blockColors = { brown: '#a85b32', green: '#25a746', gold: '#ffbf19' };
 
+function blockFill(original, tile, paint) {
+  const colors = [
+    { t: 0, v: original },
+    { t: paint, v: tile.color },
+  ];
+  if (tile.hits) colors.push({ t: tile.hits.at(-1), v: blockColors.brown });
+  colors.push({ t: DUR - 0.65, v: original });
+  return track('fill', colors, true);
+}
+
+function recoil(hits) {
+  if (!hits) return '';
   const bounce = hits.flatMap(t => [
     { t, v: [0, 0] }, { t: t + 0.08, v: [0, -8] }, { t: t + 0.2, v: [0, 0] },
   ]);
-  return `<g transform="translate(${x - 16} ${BLOCK_Y})">
-  <g>${track('transform', bounce)}
-    <use href="#spent"/>
-    <g>${track('opacity', [{ t: 0, v: 1 }, { t: hits.at(-1), v: 0 }], true)}<use href="#gold"/></g>
-  </g>
-</g>`;
-}
-
-function terrain() {
-  const parts = [];
-  for (let x = 0; x < WIDTH; x += 32) {
-    parts.push(`<use href="#brick" x="${x}" y="${FLOOR}"/>`);
-  }
-  parts.push(...pipes.map(pipeArt));
-  for (const left of ledges) {
-    for (let i = 0; i < 5; i++) parts.push(floatingBlock(left + 16 + i * 32));
-  }
-  return parts.join('\n');
+  return track('transform', bounce);
 }
 
 // Give the gold blocks and pipes priority when the calendar has few active days.
 // Extra active days subdivide existing tiles, so every destination is unique.
 function destinations(count) {
   const tiles = [];
-  const add = (x, y) => tiles.push({ x, y, width: 32, height: 32 });
-  for (const x of route.hits.keys()) add(x - 16, BLOCK_Y);
+  const add = (x, y, color = blockColors.brown, hits) => {
+    tiles.push({ x, y, width: 32, height: 32, color, hits });
+  };
+  for (const [x, hits] of route.hits) add(x - 16, BLOCK_Y, blockColors.gold, hits);
   for (const { x, height } of pipes) {
     for (let y = FLOOR - height; y < FLOOR; y += 32) {
-      add(x - 32, y);
-      add(x, y);
+      add(x - 32, y, blockColors.green);
+      add(x, y, blockColors.green);
     }
   }
   for (let x = 0; x < WIDTH; x += 32) add(x, FLOOR);
@@ -391,10 +344,9 @@ function buildWorld(weeks, theme) {
 
   const fadeGray = track('opacity', [
     { t: 1.5, v: 1 }, { t: 2.2, v: 0 },
-    { t: DUR - 0.8, v: 0 }, { t: DUR - 0.65, v: 1 },
+    { t: DUR - 0.66, v: 0 }, { t: DUR - 0.65, v: 1 },
   ]);
   const cells = [`<g fill="${theme.levels[0]}">${fadeGray}${inactive.join('')}</g>`];
-  const reveal = [];
   const tiles = destinations(active.length);
   const paths = tiles.map((tile, i) => walk(active[i], tile));
   const lastIndex = Math.max(1, active.length - 1);
@@ -402,58 +354,59 @@ function buildWorld(weeks, theme) {
   const delay = 25 / lastIndex;
   const totalTicks = Math.max(1, ...paths.map((path, i) => path.length - 1 + i * delay));
   const tick = (PAINT_START - 1.6 - 0.9) / totalTicks;
-  tiles.forEach(({ x, y, width, height }, i) => {
+  tiles.forEach((tile, i) => {
+    const { width, height } = tile;
     const day = active[i];
     const start = 1.6 + i * delay * tick;
     const paint = PAINT_START + (PAINT_END - PAINT_START) * i / lastIndex;
     const steps = paths[i].map((position, step) => ({ t: start + step * tick, v: position }));
-    // Reset only while hidden. The next visible frame is the original calendar.
-    steps.push({ t: DUR - 0.8, v: [day.x, day.y] });
+    // Reset the positions when the whole calendar is transparent.
+    steps.push({ t: DUR - 0.65, v: [day.x, day.y] });
     const move = track('transform', steps, true);
-    const hide = track('opacity', [
-      { t: 0, v: 1 }, { t: paint, v: 0 }, { t: DUR - 0.65, v: 1 },
-    ], true);
+    const original = theme.levels[day.level];
+    const fill = blockFill(original, tile, paint);
     const grow = track('transform', [
       { t: PAINT_START - 0.75, v: [1, 1] },
       { t: PAINT_START - 0.4, v: [(width - 2) / 14, (height - 2) / 14] },
-      { t: DUR - 1, v: [(width - 2) / 14, (height - 2) / 14] },
-      { t: DUR - 0.8, v: [1, 1] },
+      { t: DUR - 0.65, v: [(width - 2) / 14, (height - 2) / 14] },
+      { t: DUR - 0.64, v: [1, 1] },
     ], false, 'scale');
-    cells.push(`<g transform="translate(${day.x} ${day.y})">${move}${hide}<rect x="-7" y="-7" width="14" height="14" rx="2" fill="${theme.levels[day.level]}">${grow}</rect></g>`);
-    const show = track('width', [{ t: 0, v: 0 }, { t: paint, v: width }], true);
-    reveal.push(`<rect x="${x}" y="${y}" width="0" height="${height}">${show}</rect>`);
+    cells.push(`<g transform="translate(${day.x} ${day.y})">${move}
+  <g>${recoil(tile.hits)}
+    <rect x="-7" y="-7" width="14" height="14" rx="2" fill="${original}">${grow}${fill}</rect>
+  </g>
+</g>`);
   });
-  return { cells: cells.join('\n'), reveal: reveal.join('\n'), count: active.length };
+  return { cells: cells.join('\n'), count: active.length };
 }
 
 function scene({ weeks, date }, theme) {
   const sky = track('opacity', [{ t: 0, v: 0 }, { t: PAINT_START - 0.2, v: 0 }, { t: PAINT_END, v: 1 }]);
-  const { cells, reveal, count } = buildWorld(weeks, theme);
+  const { cells, count } = buildWorld(weeks, theme);
   const fadeOut = track('opacity', [{ t: DUR - 0.8, v: 1 }, { t: DUR - 0.15, v: 0 }]);
   const fadeIn = track('opacity', [
-    { t: 0, v: 1 }, { t: DUR - 0.8, v: 1 }, { t: DUR - 0.65, v: 0 }, { t: DUR, v: 1 },
+    { t: 0, v: 1 }, { t: DUR - 1.1, v: 1 }, { t: DUR - 0.66, v: 0 },
+    { t: DUR - 0.64, v: 0 }, { t: DUR, v: 1 },
   ]);
   const coins = [...route.hits].slice(0, count).flatMap(([x, hits]) => hits.map(t => coinPop(x, t)));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
 <title>Contribution Coin Run</title>
-<desc>Through ${date}, ${count} active days move one square at a time to form brick platforms, pipes and gold blocks. A little robot jumps to collect the coins and runs off to the right.</desc>
+<desc>Through ${date}, ${count} active days move one square at a time to form brown platforms, green pipes and gold blocks. A little robot jumps to collect the coins and runs off to the right.</desc>
 ${definitions()}
 <linearGradient id="sky" x2="0%" y2="100%">
   <stop stop-color="${theme.sky[0]}"/><stop offset=".5" stop-color="${theme.sky[1]}"/><stop offset="1" stop-color="${theme.sky[2]}"/>
 </linearGradient>
 <rect width="100%" height="100%" fill="${theme.background}"/>
-<clipPath id="reveal">${reveal}</clipPath>
 <g>
 ${fadeOut}
 <rect width="100%" height="100%" fill="url(#sky)" opacity="0">${sky}</rect>
-<g clip-path="url(#reveal)" shape-rendering="crispEdges">${terrain()}</g>
-<g shape-rendering="crispEdges">
-${robot()}
-${coins.join('\n')}
-</g>
 </g>
 <g>${fadeIn}
 ${cells}
+</g>
+<g shape-rendering="crispEdges">
+${robot()}
+${coins.join('\n')}
 </g>
 </svg>
 `;
