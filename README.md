@@ -1,6 +1,6 @@
 <div align="center">
 
-# Hi, I'm Javaboiscript 👋
+# Hi, I'm Laxman
 
 ### AI/ML Developer | Building practical, intelligent applications
 
