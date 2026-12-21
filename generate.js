@@ -16,14 +16,8 @@ const PAINT_START = 9;
 const PAINT_END = 11.6;
 
 const themes = {
-  dark: {
-    background: '#0d1117', levels: ['#161b22', '#0e4429', '#006d32', '#26a641', '#39d353'],
-    sky: ['#162056', '#344aa2', '#688efa'],
-  },
-  light: {
-    background: '#ffffff', levels: ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'],
-    sky: ['#477ef2', '#679ffe', '#a1dcff'],
-  },
+  dark: ['#161b22', '#0e4429', '#006d32', '#26a641', '#39d353'],
+  light: ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'],
 };
 
 const pipes = [
@@ -280,9 +274,9 @@ function walk(day, tile) {
   return positions;
 }
 
-function buildWorld(weeks, theme) {
+function buildWorld(weeks, levels) {
   const active = [];
-  const inactive = [];
+  const grid = [];
   const left = WIDTH / 2 - Math.floor(weeks.length / 2) * STEP;
   weeks.forEach((week, column) => {
     for (let row = 6; row >= 0; row--) {
@@ -290,19 +284,13 @@ function buildWorld(weeks, theme) {
       if (level === null) continue;
       const x = left + column * STEP;
       const y = HEIGHT / 2 + (row - 3) * STEP;
-      if (level > 0) {
-        active.push({ x, y, level });
-      } else {
-        inactive.push(`<rect x="${x - 7}" y="${y - 7}" width="14" height="14" rx="3"/>`);
-      }
+      // Moving squares uncover an empty day at their original position.
+      grid.push(`<rect x="${x - 7}" y="${y - 7}" width="14" height="14" rx="3"/>`);
+      if (level > 0) active.push({ x, y, level });
     }
   });
 
-  const fadeGray = track('opacity', [
-    { t: 1.5, v: 1 }, { t: 2.2, v: 0 },
-    { t: DUR - 0.66, v: 0 }, { t: DUR - 0.65, v: 1 },
-  ]);
-  const cells = [`<g fill="${theme.levels[0]}">${fadeGray}${inactive.join('')}</g>`];
+  const cells = [];
   const tiles = destinations(active.length);
   const paths = tiles.map((tile, i) => walk(active[i], tile));
   const lastIndex = Math.max(1, active.length - 1);
@@ -316,10 +304,10 @@ function buildWorld(weeks, theme) {
     const start = 1.6 + i * delay * tick;
     const paint = PAINT_START + (PAINT_END - PAINT_START) * i / lastIndex;
     const steps = paths[i].map((position, step) => ({ t: start + step * tick, v: position }));
-    // Reset the positions when the whole calendar is transparent.
+    // Reset the moving squares while they are transparent.
     steps.push({ t: DUR - 0.65, v: [day.x, day.y] });
     const move = track('transform', steps, true);
-    const original = theme.levels[day.level];
+    const original = levels[day.level];
     const fill = blockFill(original, tile, paint);
     const grow = track('transform', [
       { t: PAINT_START - 0.75, v: [1, 1] },
@@ -333,14 +321,12 @@ function buildWorld(weeks, theme) {
   </g>
 </g>`);
   });
-  return { cells: cells.join('\n'), count: active.length };
+  return { grid: grid.join(''), cells: cells.join('\n'), count: active.length };
 }
 
-function scene({ weeks, date }, theme) {
-  const sky = track('opacity', [{ t: 0, v: 0 }, { t: PAINT_START - 0.2, v: 0 }, { t: PAINT_END, v: 1 }]);
-  const { cells, count } = buildWorld(weeks, theme);
-  const fadeOut = track('opacity', [{ t: DUR - 0.8, v: 1 }, { t: DUR - 0.15, v: 0 }]);
-  const fadeIn = track('opacity', [
+function scene({ weeks, date }, levels) {
+  const { grid, cells, count } = buildWorld(weeks, levels);
+  const resetFade = track('opacity', [
     { t: 0, v: 1 }, { t: DUR - 1.1, v: 1 }, { t: DUR - 0.66, v: 0 },
     { t: DUR - 0.64, v: 0 }, { t: DUR, v: 1 },
   ]);
@@ -349,15 +335,8 @@ function scene({ weeks, date }, theme) {
 <title>Contribution Coin Run</title>
 <desc>Through ${date}, ${count} active days move one square at a time to form brown platforms, green pipes and gold blocks. Mario jumps to collect the coins and runs off to the right.</desc>
 ${definitions()}
-<linearGradient id="sky" x2="0%" y2="100%">
-  <stop stop-color="${theme.sky[0]}"/><stop offset=".5" stop-color="${theme.sky[1]}"/><stop offset="1" stop-color="${theme.sky[2]}"/>
-</linearGradient>
-<rect width="100%" height="100%" fill="${theme.background}"/>
-<g>
-${fadeOut}
-<rect width="100%" height="100%" fill="url(#sky)" opacity="0">${sky}</rect>
-</g>
-<g>${fadeIn}
+<g fill="${levels[0]}">${grid}</g>
+<g>${resetFade}
 ${cells}
 </g>
 <g shape-rendering="crispEdges">
