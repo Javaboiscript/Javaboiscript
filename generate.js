@@ -86,9 +86,13 @@ const visibility = (windows) => {
 
 // A frame's origin is the midpoint between the feet. Embed the sheet once
 // so the README animation can play as a standalone SVG.
-function definitions() {
+function definitions(emptyColor) {
   const width = FRAME_SIZE * frames.length;
   return `<defs>
+<rect id="cell" x="1" y="1" width="${STEP - 2}" height="${STEP - 2}" rx="3"/>
+<pattern id="grid" patternUnits="userSpaceOnUse" width="${STEP}" height="${STEP}">
+  <use href="#cell" fill="${emptyColor}"/>
+</pattern>
 <image id="mario" width="${width}" height="${FRAME_SIZE}" style="image-rendering:pixelated" href="data:image/png;base64,${spriteSheet}"/>
 <clipPath id="frame"><rect x="0" y="0" width="${FRAME_SIZE}" height="${FRAME_SIZE}"/></clipPath>
 <g id="coin">
@@ -225,50 +229,37 @@ function recoil(hits) {
   return track('transform', bounce);
 }
 
-// Give the gold blocks and pipes priority when the calendar has few active days.
-// Extra active days subdivide existing tiles, so every destination is unique.
-function destinations(count) {
-  const tiles = [];
-  const add = (x, y, color = blockColors.brown, hits) => {
-    tiles.push({ x, y, width: 32, height: 32, color, hits });
-  };
-  for (const [x, hits] of route.hits) add(x - 16, BLOCK_Y, blockColors.gold, hits);
+// Each landscape block occupies four calendar cells on the same 16px grid.
+function destinations() {
+  const blocks = [];
+  for (const [x, hits] of route.hits) blocks.push({ x: x - STEP, y: BLOCK_Y, color: blockColors.gold, hits });
+  for (const left of ledges) blocks.push({ x: left + 64, y: BLOCK_Y, color: blockColors.brown });
   for (const { x, height } of pipes) {
-    for (let y = FLOOR - height; y < FLOOR; y += 32) {
-      add(x - 32, y, blockColors.green);
-      add(x, y, blockColors.green);
+    for (let y = FLOOR - height; y < FLOOR; y += 2 * STEP) {
+      blocks.push({ x: x - 2 * STEP, y, color: blockColors.green });
+      blocks.push({ x, y, color: blockColors.green });
     }
   }
-  for (let x = 0; x < WIDTH; x += 32) add(x, FLOOR);
-  for (const offset of [64, 0, 128]) {
-    for (const left of ledges) add(left + offset, BLOCK_Y);
-  }
+  for (let x = 0; x < WIDTH; x += 2 * STEP) blocks.push({ x, y: FLOOR, color: blockColors.brown });
 
-  // Split the largest pieces first, alternating horizontal and vertical cuts.
-  while (tiles.length < count) {
-    const tile = tiles.shift();
-    if (tile.width >= tile.height) {
-      tile.width /= 2;
-      tiles.push(tile, { ...tile, x: tile.x + tile.width });
-    } else {
-      tile.height /= 2;
-      tiles.push(tile, { ...tile, y: tile.y + tile.height });
-    }
-  }
-  return tiles.slice(0, count).sort((a, b) => a.x - b.x || b.y - a.y);
+  blocks.sort((a, b) => a.x - b.x || b.y - a.y);
+  return blocks.flatMap(block => [
+    block,
+    { ...block, x: block.x + STEP, copyAt: PAINT_START - 0.75 },
+    { ...block, y: block.y + STEP, copyAt: PAINT_START - 0.45 },
+    { ...block, x: block.x + STEP, y: block.y + STEP, copyAt: PAINT_START - 0.45 },
+  ]);
 }
 
 function walk(day, tile) {
   let { x, y } = day;
-  const targetX = tile.x + tile.width / 2;
-  const targetY = tile.y + tile.height / 2;
   const positions = [[x, y]];
-  while (x !== targetX) {
-    x += Math.sign(targetX - x) * Math.min(STEP, Math.abs(targetX - x));
+  while (x !== tile.x) {
+    x += Math.sign(tile.x - x) * STEP;
     positions.push([x, y]);
   }
-  while (y !== targetY) {
-    y += Math.sign(targetY - y) * Math.min(STEP, Math.abs(targetY - y));
+  while (y !== tile.y) {
+    y += Math.sign(tile.y - y) * STEP;
     positions.push([x, y]);
   }
   return positions;
@@ -276,73 +267,68 @@ function walk(day, tile) {
 
 function buildWorld(weeks, levels) {
   const active = [];
-  const grid = [];
-  const left = WIDTH / 2 - Math.floor(weeks.length / 2) * STEP;
+  const left = Math.floor((WIDTH / STEP - weeks.length) / 2) * STEP;
+  const top = Math.floor((HEIGHT / STEP - 7) / 2) * STEP;
   weeks.forEach((week, column) => {
     for (let row = 6; row >= 0; row--) {
       const level = week[row];
-      if (level === null) continue;
-      const x = left + column * STEP;
-      const y = HEIGHT / 2 + (row - 3) * STEP;
-      // Moving squares uncover an empty day at their original position.
-      grid.push(`<rect x="${x - 7}" y="${y - 7}" width="14" height="14" rx="3"/>`);
-      if (level > 0) active.push({ x, y, level });
+      if (level > 0) active.push({ x: left + column * STEP, y: top + row * STEP, level });
     }
   });
+  if (!active.length) return { cells: '', count: 0 };
 
-  const cells = [];
-  const tiles = destinations(active.length);
-  const paths = tiles.map((tile, i) => walk(active[i], tile));
-  const lastIndex = Math.max(1, active.length - 1);
-  // Stagger departures over 25 ticks. Leave a pause after the last arrival.
-  const delay = 25 / lastIndex;
-  const totalTicks = Math.max(1, ...paths.map((path, i) => path.length - 1 + i * delay));
-  const tick = (PAINT_START - 1.6 - 0.9) / totalTicks;
-  tiles.forEach((tile, i) => {
-    const { width, height } = tile;
-    const day = active[i];
-    const start = 1.6 + i * delay * tick;
-    const paint = PAINT_START + (PAINT_END - PAINT_START) * i / lastIndex;
-    const steps = paths[i].map((position, step) => ({ t: start + step * tick, v: position }));
-    // Reset the moving squares while they are transparent.
-    steps.push({ t: DUR - 0.65, v: [day.x, day.y] });
-    const move = track('transform', steps, true);
+  // Spread active days across the footprint. Sparse calendars supply copies,
+  // while busier calendars can send several days to the same destination.
+  const tiles = destinations();
+  const count = Math.max(tiles.length, active.length);
+  const paths = [];
+  const copies = [];
+  for (let i = 0; i < count; i++) {
+    const day = active[Math.floor(i * active.length / count)];
+    const tile = tiles[Math.floor(i * tiles.length / count)];
     const original = levels[day.level];
-    const fill = blockFill(original, tile, paint);
-    const grow = track('transform', [
-      { t: PAINT_START - 0.75, v: [1, 1] },
-      { t: PAINT_START - 0.4, v: [(width - 2) / 14, (height - 2) / 14] },
-      { t: DUR - 0.65, v: [(width - 2) / 14, (height - 2) / 14] },
-      { t: DUR - 0.64, v: [1, 1] },
-    ], false, 'scale');
-    cells.push(`<g transform="translate(${day.x} ${day.y})">${move}
-  <g>${recoil(tile.hits)}
-    <rect x="-7" y="-7" width="14" height="14" rx="2" fill="${original}">${grow}${fill}</rect>
-  </g>
-</g>`);
+    const paint = PAINT_START + (PAINT_END - PAINT_START) * i / (count - 1);
+    const square = `<g fill="${original}">${blockFill(original, tile, paint)}${recoil(tile.hits)}<use href="#cell"/></g>`;
+    if (tile.copyAt && paths.at(-1)?.day === day) {
+      const show = track('opacity', visibility([[tile.copyAt, DUR - 0.65]]), true);
+      copies.push(`<g transform="translate(${tile.x} ${tile.y})" opacity="0">${show}${square}</g>`);
+    } else {
+      paths.push({ day, positions: walk(day, tile), square });
+    }
+  }
+
+  // Stagger departures over 25 ticks. Finish moving before the copies appear.
+  const delay = 25 / (paths.length - 1);
+  const totalTicks = Math.max(...paths.map(({ positions }, i) => positions.length - 1 + i * delay));
+  const tick = (PAINT_START - 1.6 - 0.9) / totalTicks;
+  const moving = paths.map(({ day, positions, square }, i) => {
+    const start = 1.6 + i * delay * tick;
+    const steps = positions.map((position, step) => ({ t: start + step * tick, v: position }));
+    steps.push({ t: DUR - 0.65, v: [day.x, day.y] });
+    return `<g transform="translate(${day.x} ${day.y})">${track('transform', steps, true)}${square}</g>`;
   });
-  return { grid: grid.join(''), cells: cells.join('\n'), count: active.length };
+  return { cells: [...moving, ...copies].join('\n'), count: active.length };
 }
 
 function scene({ weeks, date }, levels) {
-  const { grid, cells, count } = buildWorld(weeks, levels);
+  const { cells, count } = buildWorld(weeks, levels);
   const resetFade = track('opacity', [
     { t: 0, v: 1 }, { t: DUR - 1.1, v: 1 }, { t: DUR - 0.66, v: 0 },
     { t: DUR - 0.64, v: 0 }, { t: DUR, v: 1 },
   ]);
-  const coins = [...route.hits].slice(0, count).flatMap(([x, hits]) => hits.map(t => coinPop(x, t)));
+  const coins = [...route.hits].flatMap(([x, hits]) => hits.map(t => coinPop(x, t)));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
 <title>Contribution Coin Run</title>
 <desc>Through ${date}, ${count} active days move one square at a time to form brown platforms, green pipes and gold blocks. Mario jumps to collect the coins and runs off to the right.</desc>
-${definitions()}
-<g fill="${levels[0]}">${grid}</g>
+${definitions(levels[0])}
+<rect width="${WIDTH}" height="${HEIGHT}" fill="url(#grid)"/>
 <g>${resetFade}
 ${cells}
 </g>
-<g shape-rendering="crispEdges">
+${count ? `<g shape-rendering="crispEdges">
 ${mario()}
 ${coins.join('\n')}
-</g>
+</g>` : ''}
 </svg>
 `;
 }
